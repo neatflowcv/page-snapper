@@ -1,0 +1,15 @@
+# Go build artifacts
+page-snapper
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test artifacts
+*.test
+*.out
+
+# Local rendered output files
+output.html
+*.snapshot.html
