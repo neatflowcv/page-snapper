@@ -5,10 +5,74 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
+
+func waitForNetworkIdle(idleTime, maxWait time.Duration) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		if err := network.Enable().Do(ctx); err != nil {
+			return err
+		}
+
+		listenCtx, cancelListen := context.WithCancel(ctx)
+		defer cancelListen()
+
+		var mu sync.Mutex
+		inFlight := 0
+		idleTimer := time.NewTimer(idleTime)
+		maxTimer := time.NewTimer(maxWait)
+		defer idleTimer.Stop()
+		defer maxTimer.Stop()
+
+		resetIdleLocked := func() {
+			if !idleTimer.Stop() {
+				select {
+				case <-idleTimer.C:
+				default:
+				}
+			}
+			idleTimer.Reset(idleTime)
+		}
+
+		chromedp.ListenTarget(listenCtx, func(event interface{}) {
+			mu.Lock()
+			defer mu.Unlock()
+
+			switch event.(type) {
+			case *network.EventRequestWillBeSent:
+				inFlight++
+				resetIdleLocked()
+			case *network.EventLoadingFinished, *network.EventLoadingFailed:
+				if inFlight > 0 {
+					inFlight--
+				}
+				if inFlight == 0 {
+					resetIdleLocked()
+				}
+			}
+		})
+
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-maxTimer.C:
+				return nil
+			case <-idleTimer.C:
+				mu.Lock()
+				idle := inFlight == 0
+				mu.Unlock()
+				if idle {
+					return nil
+				}
+			}
+		}
+	})
+}
 
 func fetchRenderedHTML(url string, timeout time.Duration) (string, error) {
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
