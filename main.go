@@ -94,7 +94,10 @@ func fetchRenderedHTML(url string, timeout time.Duration) (string, error) {
 	err := chromedp.Run(ctx,
 		chromedp.Navigate(url),
 		chromedp.WaitReady("body", chromedp.ByQuery),
-		chromedp.Sleep(1500*time.Millisecond),
+		chromedp.Poll(`document.readyState`, nil,
+			chromedp.WithPollingInterval(200*time.Millisecond),
+		),
+		waitForNetworkIdle(800*time.Millisecond, 10*time.Second),
 		chromedp.OuterHTML("html", &html, chromedp.ByQuery),
 	)
 	if err != nil {
